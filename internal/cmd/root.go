@@ -177,7 +177,7 @@ func getOAuthConfig() (*oauth2.Config, error) {
 				AuthURL:  "https://accounts.google.com/o/oauth2/auth",
 				TokenURL: "https://oauth2.googleapis.com/token",
 			},
-			RedirectURL: "urn:ietf:wg:oauth:2.0:oob",
+			RedirectURL: "http://127.0.0.1:8080/oauth2/callback",
 		}
 	} else {
 		// No credentials file found — require the user to provide one

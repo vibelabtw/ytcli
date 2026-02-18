@@ -52,7 +52,7 @@ func TestAuthStatusCmdWithValidToken(t *testing.T) {
 		"installed": map[string]interface{}{
 			"client_id":     "test_client_id",
 			"client_secret": "test_client_secret",
-			"redirect_uris": []string{"urn:ietf:wg:oauth:2.0:oob"},
+			"redirect_uris": []string{"http://127.0.0.1:8080/oauth2/callback"},
 		},
 	}
 	credsData, _ := json.Marshal(testCreds)
@@ -131,7 +131,7 @@ func TestAuthLoginCmdManualMode(t *testing.T) {
 		"installed": map[string]interface{}{
 			"client_id":     "test_client_id",
 			"client_secret": "test_client_secret",
-			"redirect_uris": []string{"urn:ietf:wg:oauth:2.0:oob"},
+			"redirect_uris": []string{"http://127.0.0.1:8080/oauth2/callback"},
 		},
 	}
 	credsData, _ := json.Marshal(testCreds)
@@ -169,7 +169,7 @@ func TestStartOAuthCallbackServer(t *testing.T) {
 		// Make a test request
 		testCode := "test_auth_code"
 		testState := "test_state"
-		url := "http://localhost:8080/oauth2callback?code=" + testCode + "&state=" + testState
+		url := "http://localhost:8080/oauth2/callback?code=" + testCode + "&state=" + testState
 		
 		resp, err := http.Get(url)
 		if err != nil {
@@ -210,7 +210,7 @@ func TestStartOAuthCallbackServerInvalidRequest(t *testing.T) {
 		time.Sleep(100 * time.Millisecond) // Give server time to start
 		
 		// Make a test request without code/state
-		url := "http://localhost:8081/oauth2callback"
+		url := "http://localhost:8081/oauth2/callback"
 		
 		resp, err := http.Get(url)
 		if err != nil {

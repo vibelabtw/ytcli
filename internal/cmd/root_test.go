@@ -181,7 +181,7 @@ func TestGetOAuthConfigWithFile(t *testing.T) {
 		"installed": map[string]interface{}{
 			"client_id":     "test_client_id_123",
 			"client_secret": "test_client_secret_456",
-			"redirect_uris": []string{"urn:ietf:wg:oauth:2.0:oob"},
+			"redirect_uris": []string{"http://127.0.0.1:8080/oauth2/callback"},
 		},
 	}
 
@@ -226,8 +226,8 @@ func TestGetOAuthConfigWithFile(t *testing.T) {
 		}
 	}
 
-	if config.RedirectURL != "urn:ietf:wg:oauth:2.0:oob" {
-		t.Errorf("Expected RedirectURL urn:ietf:wg:oauth:2.0:oob, got %s", config.RedirectURL)
+	if config.RedirectURL != "http://127.0.0.1:8080/oauth2/callback" {
+		t.Errorf("Expected RedirectURL http://127.0.0.1:8080/oauth2/callback, got %s", config.RedirectURL)
 	}
 }
 
