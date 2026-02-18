@@ -17,11 +17,13 @@ import (
 )
 
 type VideoCmd struct {
-	List   VideoListCmd   `kong:"cmd,help='List recent videos'"`
-	Search VideoSearchCmd `kong:"cmd,help='Search own videos'"`
-	Upload VideoUploadCmd `kong:"cmd,help='Upload video'"`
-	Update VideoUpdateCmd `kong:"cmd,help='Update video metadata'"`
-	Delete VideoDeleteCmd `kong:"cmd,help='Delete video'"`
+	List      VideoListCmd      `kong:"cmd,help='List recent videos'"`
+	Search    VideoSearchCmd    `kong:"cmd,help='Search own videos'"`
+	Upload    VideoUploadCmd    `kong:"cmd,help='Upload video'"`
+	Update    VideoUpdateCmd    `kong:"cmd,help='Update video metadata'"`
+	Delete    VideoDeleteCmd    `kong:"cmd,help='Delete video'"`
+	Thumbnail VideoThumbnailCmd `kong:"cmd,help='Thumbnail management'"`
+	BulkUpdate VideoBulkUpdateCmd `kong:"cmd,help='Bulk update videos'"`
 }
 
 type VideoListCmd struct {
@@ -48,6 +50,7 @@ type VideoUploadCmd struct {
 	ChunkSize   int    `kong:"help='Upload chunk size in MB',default=16"`
 	RateLimit   int    `kong:"help='Rate limit upload in Kbps (0 = no limit)',default=0"`
 	Notify      bool   `kong:"help='Notify subscribers',default=true"`
+	PublishAt   string `kong:"help='Schedule publish time (RFC3339 format, e.g., 2026-03-01T09:00:00+08:00)'"`
 	OutputFormat
 }
 
@@ -63,6 +66,34 @@ type VideoUpdateCmd struct {
 
 type VideoDeleteCmd struct {
 	ID string `kong:"arg,help='Video ID'"`
+}
+
+type VideoThumbnailCmd struct {
+	Set VideoThumbnailSetCmd `kong:"cmd,help='Set video thumbnail'"`
+	Get VideoThumbnailGetCmd `kong:"cmd,help='Get video thumbnail'"`
+}
+
+type VideoThumbnailSetCmd struct {
+	VideoID   string `kong:"arg,help='Video ID'"`
+	ImageFile string `kong:"arg,help='Image file path'"`
+	OutputFormat
+}
+
+type VideoThumbnailGetCmd struct {
+	VideoID string `kong:"arg,help='Video ID'"`
+	Out     string `kong:"help='Output file path',default='thumbnail.jpg'"`
+	OutputFormat
+}
+
+type VideoBulkUpdateCmd struct {
+	Filter              string `kong:"help='Filter videos (e.g., tag:old-tag)'"`
+	AddTags             string `kong:"help='Comma-separated tags to add'"`
+	RemoveTags          string `kong:"help='Comma-separated tags to remove'"`
+	SetDescriptionAppend string `kong:"help='Text to append to description'"`
+	FindReplace         string `kong:"help='Find and replace in description (format: find|replace)'"`
+	DryRun              bool   `kong:"help='Show what would be changed without making changes'"`
+	MaxVideos           int    `kong:"help='Maximum number of videos to process',default=100"`
+	OutputFormat
 }
 
 // VideoMeta represents video metadata structure (similar to youtubeuploader)
@@ -404,6 +435,14 @@ func (cmd *VideoUploadCmd) loadVideoMeta() (*VideoMeta, *youtube.Video, error) {
 	if cmd.Language != "" {
 		video.Snippet.DefaultLanguage = cmd.Language
 	}
+	if cmd.PublishAt != "" {
+		publishTime, err := time.Parse(time.RFC3339, cmd.PublishAt)
+		if err != nil {
+			return nil, nil, fmt.Errorf("invalid publish time format. Use RFC3339 format (e.g., 2026-03-01T09:00:00+08:00): %v", err)
+		}
+		video.Status.PrivacyStatus = "private"
+		video.Status.PublishAt = publishTime.Format(time.RFC3339)
+	}
 
 	// Set default title if none provided
 	if video.Snippet.Title == "" {
@@ -512,6 +551,292 @@ func openFile(filepath string, mediaType string) (io.ReadCloser, int64, error) {
 	return reader, fileSize, nil
 }
 
+func (cmd *VideoThumbnailSetCmd) Run(ctx *Context) error {
+	service, err := getYouTubeService(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Check if image file exists
+	if _, err := os.Stat(cmd.ImageFile); os.IsNotExist(err) {
+		return fmt.Errorf("image file not found: %s", cmd.ImageFile)
+	}
+
+	// Open image file
+	file, err := os.Open(cmd.ImageFile)
+	if err != nil {
+		return fmt.Errorf("failed to open image file: %v", err)
+	}
+	defer file.Close()
+
+	fmt.Printf("Setting thumbnail for video %s: %s\n", cmd.VideoID, cmd.ImageFile)
+	
+	thumbnailResponse, err := service.Thumbnails.Set(cmd.VideoID).Media(file).Do()
+	if err != nil {
+		if strings.Contains(err.Error(), "forbidden") {
+			return fmt.Errorf("channel not verified for custom thumbnails. Please verify your channel at https://www.youtube.com/verify")
+		}
+		return fmt.Errorf("failed to set thumbnail: %v", err)
+	}
+
+	fmt.Printf("✅ Thumbnail set successfully!\n")
+	
+	if cmd.JSON {
+		return cmd.FormatOutput(thumbnailResponse)
+	}
+
+	return nil
+}
+
+func (cmd *VideoThumbnailGetCmd) Run(ctx *Context) error {
+	service, err := getYouTubeService(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Get video details to find thumbnail URL
+	videoCall := service.Videos.List([]string{"snippet"}).Id(cmd.VideoID)
+	videoResp, err := videoCall.Do()
+	if err != nil {
+		return fmt.Errorf("failed to get video: %v", err)
+	}
+
+	if len(videoResp.Items) == 0 {
+		return fmt.Errorf("video not found: %s", cmd.VideoID)
+	}
+
+	video := videoResp.Items[0]
+	thumbnails := video.Snippet.Thumbnails
+
+	// Get the highest resolution thumbnail URL
+	var thumbnailURL string
+	if thumbnails.Maxres != nil {
+		thumbnailURL = thumbnails.Maxres.Url
+	} else if thumbnails.High != nil {
+		thumbnailURL = thumbnails.High.Url
+	} else if thumbnails.Medium != nil {
+		thumbnailURL = thumbnails.Medium.Url
+	} else if thumbnails.Standard != nil {
+		thumbnailURL = thumbnails.Standard.Url
+	} else if thumbnails.Default != nil {
+		thumbnailURL = thumbnails.Default.Url
+	} else {
+		return fmt.Errorf("no thumbnails found for video: %s", cmd.VideoID)
+	}
+
+	if cmd.JSON {
+		result := map[string]string{"url": thumbnailURL, "output_file": cmd.Out}
+		return cmd.FormatOutput(result)
+	}
+
+	// Download the thumbnail
+	fmt.Printf("Downloading thumbnail from: %s\n", thumbnailURL)
+	resp, err := http.Get(thumbnailURL)
+	if err != nil {
+		return fmt.Errorf("failed to download thumbnail: %v", err)
+	}
+	defer resp.Body.Close()
+
+	// Create output file
+	outFile, err := os.Create(cmd.Out)
+	if err != nil {
+		return fmt.Errorf("failed to create output file: %v", err)
+	}
+	defer outFile.Close()
+
+	// Copy thumbnail data
+	_, err = io.Copy(outFile, resp.Body)
+	if err != nil {
+		return fmt.Errorf("failed to save thumbnail: %v", err)
+	}
+
+	fmt.Printf("✅ Thumbnail saved to: %s\n", cmd.Out)
+	return nil
+}
+
+func (cmd *VideoBulkUpdateCmd) Run(ctx *Context) error {
+	service, err := getYouTubeService(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Get all videos from the channel
+	channelsCall := service.Channels.List([]string{"contentDetails"}).Mine(true)
+	channelsResp, err := channelsCall.Do()
+	if err != nil {
+		return fmt.Errorf("failed to get channel info: %v", err)
+	}
+
+	if len(channelsResp.Items) == 0 {
+		return fmt.Errorf("no channel found")
+	}
+
+	uploadsPlaylistID := channelsResp.Items[0].ContentDetails.RelatedPlaylists.Uploads
+
+	// Get all videos
+	var allVideos []string
+	nextPageToken := ""
+	for len(allVideos) < cmd.MaxVideos {
+		playlistCall := service.PlaylistItems.List([]string{"snippet"}).
+			PlaylistId(uploadsPlaylistID).
+			MaxResults(50)
+		
+		if nextPageToken != "" {
+			playlistCall = playlistCall.PageToken(nextPageToken)
+		}
+
+		playlistResp, err := playlistCall.Do()
+		if err != nil {
+			return fmt.Errorf("failed to get videos: %v", err)
+		}
+
+		for _, item := range playlistResp.Items {
+			if len(allVideos) >= cmd.MaxVideos {
+				break
+			}
+			allVideos = append(allVideos, item.Snippet.ResourceId.VideoId)
+		}
+
+		if playlistResp.NextPageToken == "" {
+			break
+		}
+		nextPageToken = playlistResp.NextPageToken
+	}
+
+	fmt.Printf("Found %d videos to process\n", len(allVideos))
+
+	if len(allVideos) == 0 {
+		fmt.Println("No videos found")
+		return nil
+	}
+
+	// Process videos in batches
+	batchSize := 50
+	processed := 0
+	for i := 0; i < len(allVideos); i += batchSize {
+		end := i + batchSize
+		if end > len(allVideos) {
+			end = len(allVideos)
+		}
+
+		videoIDs := allVideos[i:end]
+		videoIDStr := strings.Join(videoIDs, ",")
+		
+		// Get video details
+		videosCall := service.Videos.List([]string{"snippet", "status"}).Id(videoIDStr)
+		videosResp, err := videosCall.Do()
+		if err != nil {
+			return fmt.Errorf("failed to get video details: %v", err)
+		}
+
+		for _, video := range videosResp.Items {
+			if cmd.shouldProcessVideo(video) {
+				updated := cmd.processVideo(video)
+				if updated {
+					if cmd.DryRun {
+						fmt.Printf("[DRY RUN] Would update video: %s - %s\n", video.Id, video.Snippet.Title)
+					} else {
+						fmt.Printf("Updating video: %s - %s\n", video.Id, video.Snippet.Title)
+						updateCall := service.Videos.Update([]string{"snippet"}, video)
+						_, err := updateCall.Do()
+						if err != nil {
+							fmt.Printf("❌ Failed to update video %s: %v\n", video.Id, err)
+							continue
+						}
+					}
+					processed++
+				}
+			}
+		}
+	}
+
+	if cmd.DryRun {
+		fmt.Printf("✅ Dry run complete. Would update %d videos\n", processed)
+	} else {
+		fmt.Printf("✅ Bulk update complete. Updated %d videos\n", processed)
+	}
+
+	return nil
+}
+
+func (cmd *VideoBulkUpdateCmd) shouldProcessVideo(video *youtube.Video) bool {
+	if cmd.Filter == "" {
+		return true
+	}
+
+	if strings.HasPrefix(cmd.Filter, "tag:") {
+		targetTag := strings.TrimPrefix(cmd.Filter, "tag:")
+		for _, tag := range video.Snippet.Tags {
+			if strings.ToLower(tag) == strings.ToLower(targetTag) {
+				return true
+			}
+		}
+		return false
+	}
+
+	return true
+}
+
+func (cmd *VideoBulkUpdateCmd) processVideo(video *youtube.Video) bool {
+	updated := false
+
+	// Add tags
+	if cmd.AddTags != "" {
+		newTags := strings.Split(cmd.AddTags, ",")
+		existingTagMap := make(map[string]bool)
+		for _, tag := range video.Snippet.Tags {
+			existingTagMap[strings.ToLower(strings.TrimSpace(tag))] = true
+		}
+
+		for _, newTag := range newTags {
+			newTag = strings.TrimSpace(newTag)
+			if !existingTagMap[strings.ToLower(newTag)] {
+				video.Snippet.Tags = append(video.Snippet.Tags, newTag)
+				updated = true
+			}
+		}
+	}
+
+	// Remove tags
+	if cmd.RemoveTags != "" {
+		tagsToRemove := strings.Split(cmd.RemoveTags, ",")
+		removeTagMap := make(map[string]bool)
+		for _, tag := range tagsToRemove {
+			removeTagMap[strings.ToLower(strings.TrimSpace(tag))] = true
+		}
+
+		var filteredTags []string
+		for _, tag := range video.Snippet.Tags {
+			if !removeTagMap[strings.ToLower(strings.TrimSpace(tag))] {
+				filteredTags = append(filteredTags, tag)
+			} else {
+				updated = true
+			}
+		}
+		video.Snippet.Tags = filteredTags
+	}
+
+	// Append to description
+	if cmd.SetDescriptionAppend != "" {
+		video.Snippet.Description = video.Snippet.Description + cmd.SetDescriptionAppend
+		updated = true
+	}
+
+	// Find and replace in description
+	if cmd.FindReplace != "" {
+		parts := strings.SplitN(cmd.FindReplace, "|", 2)
+		if len(parts) == 2 {
+			oldDesc := video.Snippet.Description
+			video.Snippet.Description = strings.ReplaceAll(video.Snippet.Description, parts[0], parts[1])
+			if video.Snippet.Description != oldDesc {
+				updated = true
+			}
+		}
+	}
+
+	return updated
+}
+
 func formatFileSize(bytes int64) string {
 	if bytes < 0 {
 		return "Unknown"
@@ -530,3 +855,5 @@ func formatFileSize(bytes int64) string {
 	
 	return fmt.Sprintf("%.1f %cB", float64(bytes)/float64(div), "KMGTPE"[exp])
 }
+
+// truncateText function is defined in channel.go

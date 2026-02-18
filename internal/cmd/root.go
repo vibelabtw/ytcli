@@ -27,6 +27,8 @@ type CLI struct {
 	Video     VideoCmd     `kong:"cmd,help='Video management commands'"`
 	Playlist  PlaylistCmd  `kong:"cmd,help='Playlist management commands'"`
 	Analytics AnalyticsCmd `kong:"cmd,help='Analytics commands'"`
+	Caption   CaptionCmd   `kong:"cmd,help='Caption management commands'"`
+	Comment   CommentCmd   `kong:"cmd,help='Comment management commands'"`
 
 	Version VersionFlag `kong:"name='version',help='Show version information'"`
 }
@@ -171,7 +173,9 @@ func getOAuthConfig() (*oauth2.Config, error) {
 			Scopes: []string{
 				"https://www.googleapis.com/auth/youtube",
 				"https://www.googleapis.com/auth/youtube.upload",
+				"https://www.googleapis.com/auth/youtube.force-ssl",
 				"https://www.googleapis.com/auth/yt-analytics.readonly",
+				"https://www.googleapis.com/auth/yt-analytics-monetary.readonly",
 			},
 			Endpoint:    oauth2.Endpoint{
 				AuthURL:  "https://accounts.google.com/o/oauth2/auth",
