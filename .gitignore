@@ -1,0 +1,60 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool, specifically when used with LiteIDE
+*.out
+
+# Build directories
+build/
+dist/
+
+# Dependency directories (when vendoring is used)
+vendor/
+
+# Go workspace file
+go.work
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Local configuration files
+.env
+.env.local
+.env.*.local
+
+# YouTube credentials and tokens
+client_secrets.json
+credentials.json
+*.token
+request.token
+
+# Log files
+*.log
+
+# Temporary files
+tmp/
+temp/
+
+# Air live reload
+.air.toml
+tmp/
