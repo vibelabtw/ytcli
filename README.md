@@ -6,9 +6,12 @@ A modern command-line interface for YouTube content creators, built with Go and 
 
 - 🔐 **OAuth2 Authentication** with multi-account support
 - 📺 **Channel Management** - View channel info and statistics
-- 🎬 **Video Operations** - Upload, list, search, update, and delete videos
-- 📋 **Playlist Management** - Create playlists and add videos
-- 📊 **Analytics** - Basic channel analytics overview
+- 🎬 **Video Operations** - Upload, list, search, update, delete, schedule videos
+- 🖼️ **Thumbnail Management** - Set and get video thumbnails
+- 📝 **Caption Management** - Upload, download, update, delete subtitles
+- 💬 **Comment Management** - List, post, reply, update, delete comments
+- 📋 **Playlist Management** - Create, update, delete playlists; add/remove videos
+- 📊 **Analytics** - Channel analytics, custom reports, video stats, revenue, real-time data
 - 🌐 **URL Uploads** - Upload from local files or remote URLs
 - ⚡ **Resumable Uploads** - Handle large files with chunked uploading
 - 🎯 **Rate Limiting** - Control upload bandwidth
@@ -46,7 +49,7 @@ go install github.com/vibelab/ytcli/cmd/yt@latest
 1. **Set up YouTube API credentials**:
    - Go to [Google Cloud Console](https://console.cloud.google.com/)
    - Create a new project or select existing
-   - Enable YouTube Data API v3
+   - Enable **YouTube Data API v3** and **YouTube Analytics API**
    - Create OAuth 2.0 credentials (Desktop Application)
    - Download the credentials as `credentials.json`
    - Place in `~/.config/ytcli/` or current directory
@@ -141,10 +144,74 @@ yt video delete VIDEO_ID
 yt playlist list
 
 # Create playlist
-yt playlist create "My New Playlist" --description "Playlist description"
+yt playlist create "My New Playlist" --description "Playlist description" --privacy public
+
+# Update playlist
+yt playlist update PLAYLIST_ID --name "New Name" --privacy unlisted
+
+# Delete playlist
+yt playlist delete PLAYLIST_ID
+
+# List videos in playlist
+yt playlist items PLAYLIST_ID
 
 # Add video to playlist
 yt playlist add PLAYLIST_ID VIDEO_ID
+yt playlist add PLAYLIST_ID VIDEO_ID --position 0  # Add to beginning
+
+# Remove video from playlist (use item ID from 'playlist items')
+yt playlist remove PLAYLIST_ITEM_ID
+```
+
+### Thumbnail Management
+
+```bash
+# Set video thumbnail
+yt video thumbnail VIDEO_ID thumbnail.jpg
+
+# Get video thumbnail URL
+yt video thumbnail-get VIDEO_ID --size maxres
+```
+
+### Caption/Subtitle Management
+
+```bash
+# List captions for a video
+yt caption list VIDEO_ID
+
+# Upload captions
+yt caption upload VIDEO_ID subtitles.srt --language zh-TW --name "Chinese (Taiwan)"
+yt caption upload VIDEO_ID subtitles.srt --language en --draft  # Upload as draft
+
+# Update captions
+yt caption update CAPTION_ID new-subtitles.srt --name "Updated Title"
+yt caption update CAPTION_ID --draft  # Toggle draft status
+
+# Download captions
+yt caption download VIDEO_ID --language en --out subtitles.srt
+
+# Delete caption
+yt caption delete CAPTION_ID
+```
+
+### Comment Management
+
+```bash
+# List comments for a video
+yt comment list VIDEO_ID
+yt comment list VIDEO_ID --max 50
+
+# Post a top-level comment
+yt comment post VIDEO_ID "Great video! Thanks for sharing."
+
+# Reply to a comment
+yt comment reply PARENT_COMMENT_ID "Thanks for watching!"
+
+# Update/edit a comment
+yt comment update COMMENT_ID "Updated comment text"
+
+# Delete a comment
+yt comment delete COMMENT_ID
 ```
 
 ### Analytics
@@ -152,9 +219,23 @@ yt playlist add PLAYLIST_ID VIDEO_ID
 ```bash
 # Basic channel analytics
 yt analytics overview
-
-# Last 7 days
 yt analytics overview --days 7
+
+# Custom analytics report
+yt analytics report --metrics "views,likes,comments" --dimensions day --days 30
+yt analytics report --start-date 2024-01-01 --end-date 2024-01-31
+
+# Video-specific analytics
+yt analytics video VIDEO_ID
+yt analytics video VIDEO_ID --start-date 2024-01-01
+
+# Revenue analytics (requires monetary scope)
+yt analytics revenue
+yt analytics revenue --video VIDEO_ID
+
+# Real-time analytics (last 48 hours)
+yt analytics realtime
+yt analytics realtime --metrics "views,redViews"
 ```
 
 ## Configuration
@@ -246,6 +327,11 @@ done
    # Or current directory
    cp ~/Downloads/client_*.json ./credentials.json
    ```
+
+3. **Enable YouTube Analytics API** (for analytics features):
+   - In Google Cloud Console, go to "Library"
+   - Search and enable "YouTube Analytics API"
+   - For revenue data, also enable "YouTube Reporting API"
 
 ## Development
 

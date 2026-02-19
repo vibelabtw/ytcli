@@ -11,9 +11,11 @@ import (
 )
 
 type CommentCmd struct {
-	List   CommentListCmd   `kong:"cmd,help='List comments for a video'"`
-	Reply  CommentReplyCmd  `kong:"cmd,help='Reply to a comment'"`
-	Delete CommentDeleteCmd `kong:"cmd,help='Delete a comment'"`
+	List    CommentListCmd    `kong:"cmd,help='List comments for a video'"`
+	Post    CommentPostCmd    `kong:"cmd,help='Post a top-level comment on a video'"`
+	Reply   CommentReplyCmd   `kong:"cmd,help='Reply to a comment'"`
+	Update  CommentUpdateCmd  `kong:"cmd,help='Update/edit a comment'"`
+	Delete  CommentDeleteCmd  `kong:"cmd,help='Delete a comment'"`
 }
 
 type CommentListCmd struct {
@@ -25,6 +27,18 @@ type CommentListCmd struct {
 type CommentReplyCmd struct {
 	ParentCommentID string `kong:"arg,help='Parent comment ID'"`
 	ReplyText       string `kong:"arg,help='Reply text'"`
+	OutputFormat
+}
+
+type CommentPostCmd struct {
+	VideoID string `kong:"arg,help='Video ID to comment on'"`
+	Text    string `kong:"arg,help='Comment text'"`
+	OutputFormat
+}
+
+type CommentUpdateCmd struct {
+	CommentID string `kong:"arg,help='Comment ID to update'"`
+	Text      string `kong:"arg,help='New comment text'"`
 	OutputFormat
 }
 
@@ -140,6 +154,88 @@ func (cmd *CommentReplyCmd) Run(ctx *Context) error {
 	}
 
 	fmt.Printf("✅ Reply posted successfully!\n")
+	fmt.Printf("Comment ID: %s\n", commentResponse.Id)
+
+	if cmd.JSON {
+		return cmd.FormatOutput(commentResponse)
+	}
+
+	return nil
+}
+
+func (cmd *CommentPostCmd) Run(ctx *Context) error {
+	service, err := getYouTubeService(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Create comment thread (top-level comment)
+	commentThread := &youtube.CommentThread{
+		Snippet: &youtube.CommentThreadSnippet{
+			VideoId: cmd.VideoID,
+			TopLevelComment: &youtube.Comment{
+				Snippet: &youtube.CommentSnippet{
+					TextOriginal: cmd.Text,
+				},
+			},
+		},
+	}
+
+	fmt.Printf("Posting comment on video: %s\n", cmd.VideoID)
+	fmt.Printf("Comment text: %s\n", cmd.Text)
+
+	threadResponse, err := service.CommentThreads.Insert([]string{"snippet"}, commentThread).Do()
+	if err != nil {
+		return fmt.Errorf("failed to post comment: %v", err)
+	}
+
+	fmt.Printf("✅ Comment posted successfully!\n")
+	fmt.Printf("Comment ID: %s\n", threadResponse.Snippet.TopLevelComment.Id)
+
+	if cmd.JSON {
+		return cmd.FormatOutput(threadResponse.Snippet.TopLevelComment)
+	}
+
+	return nil
+}
+
+func (cmd *CommentUpdateCmd) Run(ctx *Context) error {
+	service, err := getYouTubeService(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Get existing comment info
+	commentCall := service.Comments.List([]string{"snippet"}).Id(cmd.CommentID)
+	commentResp, err := commentCall.Do()
+	if err != nil {
+		return fmt.Errorf("failed to get comment info: %v", err)
+	}
+
+	if len(commentResp.Items) == 0 {
+		return fmt.Errorf("comment not found: %s", cmd.CommentID)
+	}
+
+	existing := commentResp.Items[0]
+
+	// Create updated comment
+	comment := &youtube.Comment{
+		Id: cmd.CommentID,
+		Snippet: &youtube.CommentSnippet{
+			TextOriginal: cmd.Text,
+		},
+	}
+
+	fmt.Printf("Updating comment: %s\n", cmd.CommentID)
+	fmt.Printf("Old text: %s\n", existing.Snippet.TextOriginal)
+	fmt.Printf("New text: %s\n", cmd.Text)
+
+	commentResponse, err := service.Comments.Update([]string{"snippet"}, comment).Do()
+	if err != nil {
+		return fmt.Errorf("failed to update comment: %v", err)
+	}
+
+	fmt.Printf("✅ Comment updated successfully!\n")
 	fmt.Printf("Comment ID: %s\n", commentResponse.Id)
 
 	if cmd.JSON {

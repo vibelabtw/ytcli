@@ -13,6 +13,7 @@ import (
 type CaptionCmd struct {
 	List     CaptionListCmd     `kong:"cmd,help='List captions for a video'"`
 	Upload   CaptionUploadCmd   `kong:"cmd,help='Upload captions for a video'"`
+	Update   CaptionUpdateCmd   `kong:"cmd,help='Update captions for a video'"`
 	Download CaptionDownloadCmd `kong:"cmd,help='Download captions for a video'"`
 	Delete   CaptionDeleteCmd   `kong:"cmd,help='Delete a caption track'"`
 }
@@ -27,6 +28,15 @@ type CaptionUploadCmd struct {
 	SrtFile  string `kong:"arg,help='SRT/VTT subtitle file path'"`
 	Language string `kong:"help='Language code (e.g., en, zh-TW)',required"`
 	Name     string `kong:"help='Caption track name'"`
+	Draft    bool   `kong:"help='Upload as draft (not published)',default=false"`
+	OutputFormat
+}
+
+type CaptionUpdateCmd struct {
+	CaptionID string `kong:"arg,help='Caption ID to update'"`
+	SrtFile   string `kong:"arg,help='New SRT/VTT subtitle file path'"`
+	Name      string `kong:"help='New caption track name'"`
+	Draft     bool   `kong:"help='Set as draft (true) or publish (false)'"`
 	OutputFormat
 }
 
@@ -131,6 +141,84 @@ func (cmd *CaptionUploadCmd) Run(ctx *Context) error {
 
 	fmt.Printf("✅ Captions uploaded successfully!\n")
 	fmt.Printf("Caption ID: %s\n", captionResponse.Id)
+
+	if cmd.JSON {
+		return cmd.FormatOutput(captionResponse)
+	}
+
+	return nil
+}
+
+func (cmd *CaptionUpdateCmd) Run(ctx *Context) error {
+	service, err := getYouTubeService(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Get existing caption info
+	captionsCall := service.Captions.List([]string{"snippet"}, "").Id(cmd.CaptionID)
+	captionsResp, err := captionsCall.Do()
+	if err != nil {
+		return fmt.Errorf("failed to get caption info: %v", err)
+	}
+
+	if len(captionsResp.Items) == 0 {
+		return fmt.Errorf("caption not found: %s", cmd.CaptionID)
+	}
+
+	existing := captionsResp.Items[0]
+
+	// Build update caption
+	caption := &youtube.Caption{
+		Id: cmd.CaptionID,
+		Snippet: &youtube.CaptionSnippet{
+			VideoId:  existing.Snippet.VideoId,
+			Language: existing.Snippet.Language,
+			Name:     existing.Snippet.Name,
+			IsDraft:  existing.Snippet.IsDraft,
+		},
+	}
+
+	// Apply updates
+	if cmd.Name != "" {
+		caption.Snippet.Name = cmd.Name
+	}
+	// Draft field can be explicitly set or toggled
+	caption.Snippet.IsDraft = cmd.Draft
+
+	fmt.Printf("Updating caption: %s\n", cmd.CaptionID)
+	if cmd.Name != "" {
+		fmt.Printf("New name: %s\n", cmd.Name)
+	}
+	fmt.Printf("Draft status: %v\n", caption.Snippet.IsDraft)
+
+	var captionResponse *youtube.Caption
+
+	// If new file provided, upload it
+	if cmd.SrtFile != "" {
+		file, err := os.Open(cmd.SrtFile)
+		if err != nil {
+			return fmt.Errorf("failed to open subtitle file: %v", err)
+		}
+		defer file.Close()
+
+		fmt.Printf("Uploading new caption file: %s\n", cmd.SrtFile)
+		captionResponse, err = service.Captions.Update([]string{"snippet"}, caption).Media(file).Do()
+		if err != nil {
+			return fmt.Errorf("failed to update captions with file: %v", err)
+		}
+	} else {
+		// Just update metadata (name/draft status)
+		captionResponse, err = service.Captions.Update([]string{"snippet"}, caption).Do()
+		if err != nil {
+			return fmt.Errorf("failed to update captions: %v", err)
+		}
+	}
+
+	fmt.Printf("✅ Captions updated successfully!\n")
+	fmt.Printf("Caption ID: %s\n", captionResponse.Id)
+	fmt.Printf("Name: %s\n", captionResponse.Snippet.Name)
+	fmt.Printf("Draft: %v\n", captionResponse.Snippet.IsDraft)
 
 	if cmd.JSON {
 		return cmd.FormatOutput(captionResponse)
